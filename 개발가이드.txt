@@ -1,0 +1,457 @@
+SYSTEM PROMPT FOR CURSOR (BUILD FULL APP)
+
+다음 요구사항을 만족하는 대학 행정위원회 회의록 공유/검증/가미피케이션 시스템을 Next.js(App Router, TS)로 완성한다. 배포 전까지 로컬에서 실행 가능해야 한다.
+
+0) 기술 스택 & 기본 세팅
+
+Frontend/Server: Next.js 14(App Router) + TypeScript
+
+DB/Auth/Storage: Supabase(Postgres + Auth + Storage)
+
+Styling: Tailwind CSS + shadcn/ui
+
+메일: Nodemailer(ENV에서 SMTP 설정)
+
+PDF 뷰어: pdf.js(react-pdf)
+
+오탈자 검증 Adapter: LanguageTool API 또는 OpenAI API(플러그형)
+
+검색: pgvector 임베딩 + Postgres FTS 혼합(임베딩 키 없을 시 FTS fallback)
+
+시간대/국문: 기본 로캘 ko-KR, 타임존 Asia/Seoul
+
+.env 예시 키 생성:
+
+NEXT_PUBLIC_SITE_NAME=행정위원회 포털
+NEXT_PUBLIC_TIMEZONE=Asia/Seoul
+SUPABASE_URL=...
+SUPABASE_ANON_KEY=...
+SUPABASE_SERVICE_ROLE_KEY=...
+SMTP_HOST=...
+SMTP_PORT=587
+SMTP_USER=...
+SMTP_PASS=...
+MAIL_FROM="행정위원회 포털 <no-reply@univ.ac.kr>"
+# 오탈자/임베딩 선택적으로
+LANGUAGETOOL_API_URL=https://api.languagetool.org/v2/check
+OPENAI_API_KEY=...
+EMBEDDING_MODEL=text-embedding-3-large
+
+1) 사용자 역할(Role) & 권한
+
+admin: 전역 관리자. 모든 기능 접근, 점수/이벤트/가이드 편집, 메일 발송 승인.
+
+dept_manager: 부서 담당자. 본인 부서 안건 확인/승인/오류 제보, 뷰어 접근, 점수 확인.
+
+viewer: 열람 전용(로그인 필요).
+
+Supabase Auth 그룹 기반 RBAC. 미들웨어로 라우트 가드.
+
+2) 데이터베이스 스키마 (Supabase / Postgres)
+
+테이블(필수 컬럼만):
+
+departments(id, name, email_alias, is_active)
+
+users(id, email, name, role, department_id FK)
+
+committees(id, name, description, is_active)
+
+minutes(id, committee_id FK, title, meeting_date, pdf_path, uploaded_by FK, status[‘uploaded’|‘reviewing’|‘approved’], created_at)
+
+agenda_items(id, minute_id FK, title, submitting_department_id FK, summary, page_from, page_to)
+
+typo_checks(id, minute_id FK, provider[‘languagetool’|‘openai’], status[‘queued’|‘done’|‘error’], result_json, created_at)
+
+reviews(id, minute_id FK, reviewer_department_id FK, decision[‘approve’|‘changes_requested’], comment, created_at)
+
+issues(id, minute_id FK, reporter_department_id FK, target_department_id FK, description, status[‘submitted’|‘verified’|‘rejected’], manager_id FK, created_at, resolved_at)
+
+scores(id, department_id FK, reason[‘fast_approve’|‘found_error’], minute_id FK, points, approved_by FK, created_at)
+
+emails_log(id, to_department_id FK, subject, body, sent_by FK, status[‘queued’|‘sent’|‘failed’], meta_json, created_at)
+
+law_articles(id, code, title, content_md, tags[], updated_by FK, updated_at) -- 자주 쓰는 국계령 조항 CMS
+
+guidelines(id, title, content_md, updated_by FK, updated_at) -- 안건 작성 기준/작성법 CMS
+
+icon_events(id, name, description, active, daily_quota, cooldown_hours, points, start_at, end_at) -- 이벤트 정의
+
+icon_event_logs(id, user_id FK, icon_event_id FK, clicked_at, points_awarded, approved_by FK) -- 노출/획득 로그
+
+pdf_text_chunks(id, minute_id FK, chunk_index, text, tokens, embedding vector) -- pgvector
+
+search_index(id, minute_id FK, agenda_id FK, title, content_tsv tsvector) -- FTS
+
+스토리지:
+
+Supabase Storage 버킷 minutes/ 에 PDF 저장.
+
+인덱스/제약:
+
+minutes(status), agenda_items(minute_id), issues(status), scores(department_id, created_at), pdf_text_chunks(minute_id), search_index(content_tsv gin)
+
+3) 핵심 유스케이스 구현
+
+요구사항 1~12를 다음과 같이 구현한다.
+
+(1) PDF 등록
+
+페이지: /minutes/new
+
+입력: 위원회, 제목, 회의일자, PDF 업로드
+
+처리: Supabase Storage 업로드 → minutes 레코드 생성(status=‘uploaded’)
+
+업로드 직후 텍스트 추출 & 인덱싱 잡 큐에 등록(서버 액션/route handler)
+
+(2) 오탈자 검증
+
+워커/Route: /api/typo-check (minute_id)
+
+Adapter 인터페이스 ITypoChecker:
+
+LanguageToolTypoChecker (기본, 무료 퍼블릭엔드포인트/자체호스트 선택 ENV)
+
+OpenAITypoChecker (선택)
+
+결과를 typo_checks.result_json에 저장(+ 제안 수정리스트)
+
+뷰: /minutes/[id]/typo 탭에서 하이라이트 표시
+
+(3) 안건 제출 부서 선택
+
+업로드 후 agenda_items 등록 UI: 각 안건 제목/요약/페이지 범위 + 제출부서 선택 드롭다운
+
+(4) 메일 발송(관리자)
+
+페이지: /admin/mailer
+
+대상: 특정 회의록/안건의 제출부서 자동 선택가능, 추가 수신자 CC 가능
+
+Nodemailer SMTP 발송, emails_log 기록, 실패 재시도 버튼
+
+(5) 빠른 승인 점수
+
+부서 담당자 뷰어 페이지에서 승인 버튼
+
+기준(예: 업로드 후 48시간 내 승인)에 따라 자동 점수 부여(예: +5)
+
+기록: scores(reason='fast_approve')
+
+(6) 타부서 오류 신고 & 점수
+
+뷰어에서 오류 신고 폼: “어느 부서 안건의 어떤 오류인지” + 설명
+
+issues.status='submitted' → 관리자가 검토 후 verified로 변경 시
+
+신고 부서에 점수 부여(scores(reason='found_error'))
+
+자동 알림 메일(선택) 발송
+
+(7) PDF 뷰어 페이지
+
+페이지: /minutes/[id]
+
+탭: [개요 | PDF뷰어 | 안건목록 | 오탈자결과 | 리뷰/승인 | 오류신고]
+
+pdf.js(react-pdf)로 페이지네이션/줌/검색, 각 안건 page range 빠른 이동
+
+(8) 자주 쓰는 국계령 조항 안내
+
+CMS 페이지: /laws (리스트) / /laws/[id] (상세)
+
+Markdown 편집(shadcn Editor) + 태그
+
+관리자만 CRUD
+
+(9) 안건 작성 기준/작성법 안내
+
+CMS 페이지: /guidelines (리스트/상세)
+
+Markdown 편집, 버전 관리(히스토리 테이블 생략 가능 시 updated_at만)
+
+(10) 과거 PDF 기반 검색
+
+파이프라인:
+
+업로드 → pdf 텍스트 추출 → chunking(예: 800~1200자) → 임베딩 저장(pgvector)
+
+/search: 키워드 입력 → 벡터 유사도 + FTS 혼합 랭킹 → 결과(회의록/안건/문장 하이라이트)
+
+ENV에 임베딩 키 없으면 FTS만 사용
+
+(11) 페이지 내 숨은 아이콘 이벤트(가챠형)
+
+전역 레이아웃에 아이콘 스폰 로직:
+
+icon_events에서 현재 활성 이벤트 조회
+
+사용자별 cooldown_hours와 daily_quota 체크
+
+일정 확률/랜덤 스크롤 지점에서 아이콘 표시(UX 방해 최소)
+
+클릭 시 포인트 적립 요청 → 관리자 승인형/자동형 옵션
+
+관리자 페이지에서 활성화/쿼터/쿨다운/포인트 조절
+
+(12) 통합 관리자 페이지
+
+/admin 대시보드:
+
+업로드 현황, 승인 속도, 부서별 점수 리더보드
+
+이슈 검토(승인/반려), 메일 큐, CMS(조항/가이드) 편집
+
+이벤트 관리(아이콘 노출율/쿨다운/기간/포인트)
+
+검색 로그/인기도 키워드
+
+4) 텍스트 추출 & 임베딩 파이프라인
+
+유틸: lib/pdf/extractText.ts (pdf-parse 사용)
+
+lib/search/chunk.ts (문단 단위로 800~1200자)
+
+lib/search/embedding.ts (OpenAI 임베딩 or no-op)
+
+서버 액션: /api/minutes/[id]/index → chunk 저장 + 임베딩 + FTS 인덱스
+
+5) UI 라우팅 구조
+/ (대시보드: 최근 회의록, 내 부서 알림, 점수)
+/minutes
+  /new
+  /[id]            # 개요/뷰어/안건/오탈자/리뷰/오류신고 탭
+/search
+/laws
+  /[id]
+/guidelines
+  /[id]
+/admin
+  /dashboard
+  /minutes
+  /issues
+  /scores
+  /mailer
+  /laws
+  /guidelines
+  /events
+  /settings
+
+6) 화면별 핵심 컴포넌트
+
+MinutesUploader: PDF 업로드 + 메타 입력
+
+PdfViewer: react-pdf 기반, 페이지 이동/줌/찾기
+
+AgendaEditor: 안건 생성/부서 선택, 페이지 범위
+
+TypoResult: 오탈자 결과 테이블(문장, 제안, 페이지 링크)
+
+ReviewPanel: 승인/반려 + 코멘트, 남은 시간 배지
+
+IssueForm & IssueTable: 오류 신고/상태 관리
+
+ScoreBadge & Leaderboard: 부서별 점수/랭킹
+
+SearchBar & SearchResults: 벡터+FTS 결과 하이라이트
+
+LawList/LawDetail, GuidelineList/Detail: CMS
+
+EventBubble: 랜덤 아이콘 표시/클릭 처리
+
+Admin* 일체(메일러, 이벤트 설정, CMS CRUD)
+
+7) 메일 템플릿(React Email/MJML)
+
+공통 템플릿: 헤더(로고/사이트명), 본문, 푸터(면책)
+
+예시:
+
+회의록 업로드 알림(제출부서)
+
+오류 신고 처리 결과(신고/대상 부서)
+
+승인 요청/마감 임박 알림
+
+8) 점수 정책(초기값, 관리자 변경 가능)
+
+빠른 승인(48시간 이내): +5
+
+타부서 오류 제보(관리자 검증 후): +7
+
+아이콘 이벤트: +1 ~ +3(관리자 설정)
+
+월간 합산 리더보드 제공
+
+9) 보안/감사
+
+모든 서버 액션에 세션 검사 + 권한 확인
+
+주요 변경(승인/점수/이슈결정/이벤트설정/메일발송) 감사 로그 남김
+
+10) 초기 더미 데이터 & 시드 스크립트
+
+부서(예: 기획처, IR센터, 예산팀, 대학혁신지원사업단 등)
+
+위원회(규정심의위원회 등)
+
+관리자 계정 1개, 부서 담당자 2~3개
+
+11) 수용 기준(AC)
+
+PDF 업로드/저장/목록/상세뷰어 동작
+
+오탈자 체크 실행 및 결과 표시
+
+안건에 제출부서 매핑
+
+메일 발송/로그 기록
+
+부서 승인 및 48시간 내 승인 시 자동 점수
+
+오류 신고 → 관리자 검증 후 점수 반영
+
+검색 페이지에서 과거 회의록 제목/내용/안건 키워드 검색 가능
+
+아이콘 이벤트가 과도하게 노출되지 않음(쿨다운/쿼터 적용)
+
+admin에서 모든 리소스/점수/이벤트/메일 관리 가능
+
+한국어 UI, Asia/Seoul 기준 날짜/시간 표시
+
+12) 개발 순서(권장)
+
+프로젝트 초기화(Next.js/TS/Tailwind/shadcn)
+
+Supabase 스키마/스토리지/시드
+
+Auth & RBAC
+
+회의록 업로드/리스트/뷰어
+
+안건/부서 매핑 + 메일러
+
+오탈자 체크 Adapter + 결과 뷰
+
+승인/점수 로직 + 리더보드
+
+오류 신고 → 관리자 검증/점수
+
+검색(임베딩 + FTS)
+
+국계령/가이드 CMS
+
+아이콘 이벤트 + 관리자페이지
+
+대시보드/감사로그/마감알림
+
+13) 디자인 가이드
+
+shadcn/ui 기반 카드/탭/테이블 사용, 라벨/배지로 상태 명확히
+
+접근성(키보드, aria) 준수, 모바일 대응(리스트/카드뷰)
+
+테이블에 “노션 붙여넣기 친화” Copy 버튼 제공
+
+이 프롬프트에 맞춰 프로젝트를 생성하고, 필요한 페이지/라우트/DB 테이블/컴포넌트를 순차적으로 구현하라. 각 단계 완료 시 간단한 e2e 테스트(업로드→뷰→승인→점수)를 포함한다.
+13-A) 브랜드/디자인 가이드 (삼육대학교 홈페이지 레퍼런스)
+
+레퍼런스: 삼육대학교 홈페이지의 색상 체계, 여백, 타이포, 헤더/푸터/내비게이션 UX 패턴을 최대한 존중해 구현한다. (예: 상단 고정형 헤더, 2단 드롭다운 내비, 넉넉한 행간, 카드형 리스트, 강조 색상 포인트 등)
+
+디자인 토큰(Theme Tokens): Tailwind와 CSS 변수로 브랜드 색상을 추상화해 유지보수 가능하게 한다. 실제 색상값은 theme.css에서 일괄 관리하고, 필요 시 손쉽게 교체할 수 있게 한다.
+
+:root {
+  --su-primary:        var(--su-brand-1);   /* 메인 브랜드 */
+  --su-secondary:      var(--su-brand-2);   /* 보조 포인트 */
+  --su-accent:         var(--su-brand-3);   /* 강조/버튼 */
+  --su-neutral:        #111827;             /* 본문 텍스트 */
+  --su-muted:          #6B7280;             /* 보조 텍스트 */
+  --su-border:         #E5E7EB;             /* 경계선 */
+  --su-bg:             #FFFFFF;             /* 배경 */
+  --su-bg-soft:        #F9FAFB;             /* 소프트 배경 */
+  --su-success:        #16A34A;
+  --su-warning:        #F59E0B;
+  --su-danger:         #DC2626;
+}
+[data-theme="su-dark"] {
+  --su-neutral: #E5E7EB;
+  --su-muted:   #9CA3AF;
+  --su-border:  #374151;
+  --su-bg:      #0B1020;
+  --su-bg-soft: #111827;
+}
+
+
+주의: --su-brand-1/2/3는 실제 배포 전, 삼육대 홈페이지 팔레트에 맞춰 업데이트한다(디자인 확정 후 한 곳에서 교체).
+
+Tailwind preset: 위 CSS 변수를 Tailwind 색상으로 매핑한다.
+
+// tailwind.config.ts (excerpt)
+theme: {
+  extend: {
+    colors: {
+      su: {
+        primary:  'var(--su-primary)',
+        secondary:'var(--su-secondary)',
+        accent:   'var(--su-accent)',
+        neutral:  'var(--su-neutral)',
+        muted:    'var(--su-muted)',
+        border:   'var(--su-border)',
+        bg:       'var(--su-bg)',
+        bgsoft:   'var(--su-bg-soft)',
+        success:  'var(--su-success)',
+        warning:  'var(--su-warning)',
+        danger:   'var(--su-danger)',
+      },
+    },
+    fontFamily: {
+      sans: ['"Noto Sans KR"', 'system-ui', 'sans-serif'],
+    },
+    boxShadow: {
+      card: '0 6px 14px rgba(0,0,0,0.06)',
+    },
+    borderRadius: {
+      xl2: '1rem',
+    },
+  },
+}
+
+
+공통 레이아웃:
+
+상단 고정 헤더(로고 좌측, 글로벌 내비/검색/로그인 우측), 2단 내비 드롭다운 지원.
+
+넓은 콘텐츠 컨테이너( max-w-screen-xl ), 섹션 간 충분한 여백(py-8 ~ py-12).
+
+카드/테이블/탭은 shadcn/ui 사용, 상태는 **배지(badge)**로 명확 표시.
+
+하단 푸터: 대학 저작권/문의/관련 링크, 배경은 su.bgsoft.
+
+컴포넌트 스타일 규칙:
+
+기본 버튼: bg-[su.primary] text-white hover:opacity-90, 보조 버튼: border border-[su.border] bg-white hover:bg-[su.bgsoft].
+
+주요 링크/포커스 요소는 키보드 접근성(aria, outline) 보장.
+
+테이블은 줄무늬(Row striping) + 고정 헤더 + 모바일에서 카드뷰로 자동 전환.
+
+알림/토스트는 상단 우측, 중요 알림은 브랜드 포인트색 사용.
+
+페이지별 톤 적용:
+
+대시보드/관리자: 정보 밀도가 높은 화면 → 카드/차트의 색 대비를 높이고, 위젯 타이틀에 세컨더리 색 포인트.
+
+PDF 뷰어/가이드/법령: 본문 가독성 최우선(행간 1.75), 본문 링크/인용/코드 블록 스타일 일관 유지.
+
+다크모드(옵션): [data-theme="su-dark"] 토글 제공(사용자 설정 저장). 대비비율 WCAG 준수.
+
+아이콘/일러스트: lucide-react 사용, 브랜드 포인트색으로 액센트. 가챠/아이콘 이벤트는 과도한 깜빡임 금지(감성 방해 X).
+
+브랜딩 요소:
+
+로고 공간 제공(좌측 상단 40~48px 높이), 파비콘/OG 이미지 포함.
+
+주요 버튼/강조 텍스트에 브랜드 1차 색 사용, 통계 차트의 시리즈 색은 브랜드 계열색으로 자동 생성.
+
+수용 기준(디자인): 헤더/푸터/내비 패턴이 삼육대학교 홈페이지와 정서/톤앤매너를 공유하고, 색상 교체 시 전역 토큰 변경만으로 앱 전반의 색감이 일괄 반영되어야 한다. 주요 화면(대시보드, PDF 뷰어, 검색, 관리자)은 브랜드 색을 일관되게 사용한다.
