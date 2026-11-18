@@ -1,0 +1,13 @@
+{
+  "name": "은똥",
+  "port": 4949,
+  "roots": [
+    { "path": "C:/Users/내계정/Documents/업무", "label": "업무" }
+  ],
+  "scanDepth": 2,
+  "activeDays": 3,
+  "idleDays": 14,
+  "claudeCommand": "claude",
+  "defaultPermissionMode": "acceptEdits",
+  "showOutsideRoots": true
+}
