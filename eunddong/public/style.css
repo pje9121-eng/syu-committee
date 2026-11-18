@@ -249,3 +249,67 @@ dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6
 #toast.show { opacity: 1; transform: translateX(-50%); }
 .spin { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--line2); border-top-color: var(--accent); border-radius: 50%; animation: sp 0.8s linear infinite; }
 @keyframes sp { to { transform: rotate(360deg); } }
+
+/* ---------- 관계 분석 (온톨로지) ---------- */
+:root { --c-Task: var(--text); --c-Concept: #4f5bd5; --c-Org: #0b8a6b; --c-Regulation: #a61e4d; --c-Area: #868e96; --c-Document: #3d8fd1; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --c-Concept: #8f98ff; --c-Org: #38d9a9; --c-Regulation: #f783ac; --c-Area: #adb5bd; --c-Document: #74c0fc; } }
+:root[data-theme="dark"] { --c-Concept: #8f98ff; --c-Org: #38d9a9; --c-Regulation: #f783ac; --c-Area: #adb5bd; --c-Document: #74c0fc; }
+.oc-Task { color: var(--c-Task); fill: var(--c-Task); } .oc-Concept { color: var(--c-Concept); fill: var(--c-Concept); }
+.oc-Org { color: var(--c-Org); fill: var(--c-Org); } .oc-Regulation { color: var(--c-Regulation); fill: var(--c-Regulation); }
+.oc-Area { color: var(--c-Area); fill: var(--c-Area); } .oc-Document { color: var(--c-Document); fill: var(--c-Document); }
+i[class^="oc-"] { font-style: normal; }
+
+.onto { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; height: calc(100vh - 110px); min-height: 480px; }
+.ograph { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.otools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ochip { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 3px 10px; font-size: 12.5px; color: var(--faint); display: inline-flex; gap: 5px; align-items: center; }
+.ochip small { color: var(--faint); }
+.ochip.on { color: var(--text); border-color: var(--line2); box-shadow: var(--shadow); }
+.ochip:not(.on) i { opacity: .35; }
+.owrap { flex: 1; height: auto; min-height: 360px; }
+.oedge { stroke: var(--line2); stroke-width: 1.2; }
+.oedge.etc { stroke-opacity: .7; }
+.oedge.dep { stroke: var(--s-waiting); stroke-width: 2.4; }
+.oedge.rel { stroke: var(--accent); stroke-width: 2; }
+.oedge.inf { stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 4 4; stroke-opacity: .7; }
+.oedge.dim, .onode.dim { opacity: .12; }
+.oarrow { fill: var(--s-waiting); }
+.onode { cursor: pointer; }
+.onode text { fill: var(--text); font-size: 12px; pointer-events: none; }
+.onode .olab { fill: var(--muted); font-size: 11px; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
+.onode.task rect { fill: var(--panel); stroke-width: 2.2; }
+.onode.task text { font-weight: 700; }
+.onode circle { stroke: var(--panel); stroke-width: 2; }
+.onode.sel rect, .onode.sel circle { stroke: var(--accent); stroke-width: 3.5; }
+.onode:hover rect { fill: var(--accent-weak); }
+.oline { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--line2); vertical-align: middle; }
+.oline.dep { border-color: var(--s-waiting); } .oline.rel { border-color: var(--accent); } .oline.inf { border-top: 2px dashed var(--accent); }
+
+.oside { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; overflow: auto; }
+.oside h4, .dbody h4 { font-size: 13px; margin: 18px 0 6px; }
+.oside h4 .count, .dbody h4 .count { color: var(--muted); font-weight: 500; }
+.otitle { margin: 4px 0 4px; font-size: 16px; letter-spacing: -.02em; }
+.orisk { font-size: 12.5px; border-left: 3px solid var(--s-idle); background: var(--panel2); padding: 6px 8px; border-radius: 6px; margin-bottom: 6px; }
+.orisk.r-high { border-left-color: var(--s-waiting); }
+.orisk small { display: block; color: var(--faint); }
+.ocluster { background: var(--panel2); border-radius: 8px; padding: 7px 9px; margin-bottom: 6px; font-size: 12.5px; }
+.ocluster div { margin-top: 3px; line-height: 1.9; }
+.ocluster .dot { width: 7px; height: 7px; margin: 0 3px 0 6px; }
+.obar { display: grid; grid-template-columns: 96px 1fr auto; gap: 8px; align-items: center; font-size: 12.5px; cursor: pointer; padding: 2px 0; }
+.obar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.obar b { height: 8px; border-radius: 4px; width: var(--w); background: currentColor; opacity: .75; }
+.obar small { color: var(--faint); white-space: nowrap; }
+.obar:hover span { color: var(--accent); }
+.otriple { font-size: 12.5px; padding: 5px 0; border-bottom: 1px solid var(--line); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.otriple a { text-decoration: none; font-weight: 600; }
+.opred { color: var(--muted); font-size: 11.5px; min-width: 58px; }
+.osrc { font-size: 10.5px; border-radius: 4px; padding: 0 5px; background: var(--panel2); color: var(--muted); }
+.osrc.s-manual, .osrc.s-status { background: var(--accent-weak); color: var(--accent); }
+.osrc.s-inferred { border: 1px dashed var(--line2); background: none; }
+.oadd { display: flex; gap: 6px; margin: 10px 0 4px; }
+.oadd select, .oadd input { border: 1px solid var(--line2); border-radius: 6px; padding: 4px 6px; background: var(--panel2); font-size: 12.5px; min-width: 0; }
+.oadd input { flex: 1; }
+.oexport { margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--line); }
+.oexport .btn { text-decoration: none; display: inline-block; color: var(--text); }
+.btn.small { font-size: 12px; padding: 2px 8px; }
+@media (max-width: 1000px) { .onto { grid-template-columns: 1fr; height: auto; } .owrap { height: 60vh; } }

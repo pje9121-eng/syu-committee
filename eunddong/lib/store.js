@@ -18,7 +18,9 @@ const FIELDS = {
   alias: 'string',
   pinned: 'boolean',
   hidden: 'boolean',
+  links: 'links',
 };
+const LINK_PREDICATES = ['dependsOn', 'relatedTo', 'governedBy', 'involves', 'about'];
 
 let cache = null;
 
@@ -47,6 +49,12 @@ function patch(key, changes) {
       if (!rule.includes(v)) throw new Error(`잘못된 값: ${k}=${v}`);
     } else if (rule === 'boolean') {
       if (typeof v !== 'boolean') throw new Error(`잘못된 값: ${k}`);
+    } else if (rule === 'links') {
+      if (!Array.isArray(v) || v.length > 200) throw new Error('잘못된 관계 목록');
+      for (const l of v) {
+        if (!l || !LINK_PREDICATES.includes(l.p) || typeof l.o !== 'string' || !l.o.trim() || l.o.length > 300) throw new Error('잘못된 관계');
+      }
+      if (!v.length) { delete cur.links; continue; }
     } else if (rule === 'date') {
       if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('날짜는 YYYY-MM-DD 형식이어야 합니다');
     } else if (typeof v !== 'string' || v.length > 2000) {

@@ -179,6 +179,15 @@ const STATUS_WORDS = {
 };
 const PRIORITY_WORDS = { 높음: 'high', 상: 'high', high: 'high', 보통: 'normal', 중: 'normal', normal: 'normal', 낮음: 'low', 하: 'low', low: 'low' };
 
+// STATUS.md 머리말에서 업무 간 관계를 직접 적을 수 있다 (온톨로지 관계로 사용)
+const LINK_KEYS = {
+  선행: 'dependsOn', 선행업무: 'dependsOn', depends: 'dependsOn', dependson: 'dependsOn',
+  관련: 'relatedTo', 관련업무: 'relatedTo', related: 'relatedTo',
+  규정: 'governedBy', 근거: 'governedBy', 근거규정: 'governedBy', regulation: 'governedBy',
+  기관: 'involves', 부서: 'involves', 관련기관: 'involves', org: 'involves',
+  주제: 'about', 태그: 'about', tags: 'about',
+};
+
 function parseStatusMd(text) {
   const out = { raw: text.slice(0, 20000) };
   let body = text.replace(/^﻿/, '');
@@ -194,6 +203,11 @@ function parseStatusMd(text) {
       else if (k === 'due' || k === '마감') out.due = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;
       else if (k === 'priority' || k === '우선순위') out.priority = PRIORITY_WORDS[v.toLowerCase()];
       else if (k === 'title' || k === '제목') out.title = v;
+      else if (LINK_KEYS[k]) {
+        out.links = out.links || {};
+        const arr = (out.links[LINK_KEYS[k]] = out.links[LINK_KEYS[k]] || []);
+        for (const x of v.replace(/^\[|\]$/g, '').split(/\s*[,、;]\s*/)) if (x.trim()) arr.push(x.trim().replace(/^["']|["']$/g, ''));
+      }
     }
   }
   const lines = body.split(/\r?\n/);

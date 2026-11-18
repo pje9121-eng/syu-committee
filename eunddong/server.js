@@ -12,6 +12,7 @@ const config = require('./lib/config');
 const store = require('./lib/store');
 const scanner = require('./lib/scan');
 const runner = require('./lib/run');
+const ontology = require('./lib/ontology');
 
 let cfg = config.load();
 let state = null;
@@ -196,6 +197,34 @@ const routes = {
     await fsp.writeFile(path.join(dir, 'CLAUDE.md'), fill(await fsp.readFile(path.join(TEMPLATE_DIR, 'CLAUDE.md'), 'utf8')), 'utf8');
     state = null;
     send(res, 200, { ok: true, key: scanner.keyOf(dir) });
+  },
+
+  'GET /api/ontology': async (req, res, q) => {
+    const data = await getState(q.refresh === '1');
+    if (!data.ontology) data.ontology = ontology.build(data, cfg);
+    send(res, 200, data.ontology);
+  },
+
+  'GET /api/ontology.ttl': async (req, res) => {
+    const data = await getState();
+    if (!data.ontology) data.ontology = ontology.build(data, cfg);
+    res.writeHead(200, { 'Content-Type': 'text/turtle; charset=utf-8', 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('은똥_업무온톨로지.ttl') });
+    res.end(ontology.toTurtle(data.ontology));
+  },
+
+  // 업무 간 관계를 직접 추가/삭제 (선행업무·연관업무·근거규정·관련기관·주제)
+  'POST /api/link': async (req, res) => {
+    const body = await readBody(req);
+    const data = await getState();
+    itemNode(data, body.key);
+    const links = [...(store.get(body.key).links || [])];
+    const o = String(body.o || '').trim();
+    const i = links.findIndex((l) => l.p === body.p && l.o === o);
+    if (body.remove) { if (i >= 0) links.splice(i, 1); }
+    else if (i < 0) links.push({ p: body.p, o });
+    store.patch(body.key, { links });
+    state = null;
+    send(res, 200, { ok: true, links });
   },
 
   'GET /api/config': async (req, res) => send(res, 200, publicConfig()),
